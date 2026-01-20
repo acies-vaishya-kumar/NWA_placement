@@ -1,0 +1,182 @@
+# =========================
+# PIPELINE METADATA
+# =========================
+pipeline:
+  name: nwa_placement_calendar
+  environment: dev           # dev | staging | prod
+  owner: VI
+  version: v1.0
+
+# =========================
+# INGESTION CONFIG
+# =========================
+ingestion:
+  source_type: google_sheets
+
+  google_sheets:
+    spreadsheet_id: "1oZtyXNSIwMGpB9ZbvkMYh7NuPGOOTWpg0bTOvGQfmMc"
+    credentials_path: "credentials/gsheet_service_account.json"
+
+    tabs:
+      Topsheet:
+        logical_name: top_sheet
+
+      ONE CONSOLIDATED - TO USE- Discount, GC + Checks:
+        logical_name: consolidated
+
+    options:
+      header_row: 1          # 1-based index
+      skip_empty_rows: true
+      trim_column_names: true
+      cache_locally: false
+
+# =========================
+# NORMALIZATION CONFIG
+# =========================
+normalization:
+  top_sheet:
+    strip_whitespace: true
+    lowercase_columns: true
+    drop_empty_columns: true
+
+  consolidated:
+    strip_whitespace: true
+    lowercase_columns: true
+    melt_weeks: true           # convert week columns → rows
+    week_column_pattern: "^W[0-9]+"   # regex for week columns
+
+# =========================
+# DOMAIN / BUSINESS LOGIC
+# =========================
+domain:
+  partner:
+    primary_key: PartnerTypeID
+    required_fields:
+      - partner_id
+      - partner_name
+      - partner_type
+      - managed_by
+
+  schedule:
+    date_format: "%Y-%m-%d"
+    week_start: monday
+
+# =========================
+# TABLE MAPPING CONFIG
+# =========================
+table_mapping:
+  partner_info:
+    source: top_sheet
+    primary_key: PartnerTypeID
+    columns:
+      - PartnerTypeID
+      - partner_id
+      - partner_name
+      - partner_type
+      - managed_by
+      - am
+      - mkt
+
+  partner_status:
+    source: top_sheet
+    grain: PartnerTypeID + year + quarter
+    columns:
+      - PartnerTypeID
+      - year
+      - quarter
+      - is_booked
+      - comments
+
+  offer_info:
+    source: consolidated
+    grain: PartnerTypeID + week
+    columns:
+      - PartnerTypeID
+      - week_start_date
+      - week_end_date
+      - offer_type
+      - offer_summary
+      - offer_start_date
+      - offer_end_date
+
+  placement_info:
+    source: consolidated
+    grain: PartnerTypeID + week + channel
+    columns:
+      - PartnerTypeID
+      - channel
+      - placement_name
+      - start_date
+      - end_date
+      - is_my_creative_link_needed
+
+  partner_docs:
+    source: top_sheet
+    columns:
+      - PartnerTypeID
+      - doc_name
+      - doc_link
+      - author
+      - uploaded_at
+
+  partner_contacts:
+    source: top_sheet
+    columns:
+      - PartnerTypeID
+      - name
+      - email
+      - is_active
+      - comments
+
+# =========================
+# VALIDATION / TESTING
+# =========================
+testing:
+  enabled: true
+
+  schema_checks:
+    enforce_primary_keys: true
+    no_nulls:
+      - PartnerTypeID
+
+  business_rules:
+    - rule: "offer_start_date <= offer_end_date"
+    - rule: "week_start_date <= week_end_date"
+
+  row_count_tolerance: 0.05   # 5% change allowed vs previous run
+
+# =========================
+# OUTPUT / WAREHOUSE
+# =========================
+output:
+  write_mode: upsert          # append | overwrite | upsert
+
+  snowflake:
+    enabled: true
+    database: analytics       #keeping acies schema for testing
+    schema: acies
+    warehouse: display_ads
+
+  bigquery:
+    enabled: true
+    project: partner-analytics
+    dataset: core
+
+# =========================
+# ORCHESTRATION
+# =========================
+orchestration:
+  schedule:
+    type: cron
+    expression: "0 6 * * 1"   # Every Monday 6 AM
+
+  retries: 2
+  retry_delay_minutes: 10
+
+# =========================
+# LOGGING & OBSERVABILITY
+# =========================
+logging:
+  level: INFO
+  log_to_file: true
+  log_path: logs/pipeline.log

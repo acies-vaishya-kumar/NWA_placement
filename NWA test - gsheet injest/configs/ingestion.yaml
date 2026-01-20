@@ -1,0 +1,18 @@
+ingestion:
+  source_type: google_sheets
+
+  google_sheets:
+    spreadsheet_id: "1oZtyXNSIwMGpB9ZbvkMYh7NuPGOOTWpg0bTOvGQfmMc"
+    credentials_path: "credentials/gsheet_service_account.json"
+
+    tabs:
+      Topsheet:
+        logical_name: top_sheet
+
+      ONE CONSOLIDATED - TO USE- Discount, GC + Checks:
+        logical_name: consolidated
+
+    options:
+      header_row: 1
+      trim_column_names: true
+      skip_empty_rows: true
